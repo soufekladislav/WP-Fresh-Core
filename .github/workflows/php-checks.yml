@@ -13,3 +13,27 @@ jobs:
         run: php -d zend.assertions=1 -d assert.exception=1 tests/crm-bridge-smoke.php
       - name: Batch export smoke
         run: php tests/batch-export-smoke.php
+      - name: Verify install ZIP and update manifest
+        if: ${{ hashFiles('download/fresh-core.zip') != '' }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib, re, zipfile
+          root = pathlib.Path('.')
+          package = root / 'download/fresh-core.zip'
+          manifest = json.loads((root / 'download/update.json').read_text())
+          assert hashlib.sha256(package.read_bytes()).hexdigest() == manifest['sha256']
+          files = [root / 'fresh-core.php', root / 'readme.txt', root / 'README.md', *sorted((root / 'includes').glob('*.php'))]
+          expected = {'WP-Fresh-Core/' + str(p): p for p in files}
+          with zipfile.ZipFile(package) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(expected)
+              for name, p in expected.items():
+                  assert z.read(name) == p.read_bytes(), name
+          assert re.search(r'^ \* Version: (.+), (root / 'fresh-core.php').read_text(), re.M).group(1) == manifest['version']
+          assert manifest['download_url'].endswith('/download/fresh-core.zip')
+          print('Installation ZIP and update.json verified')
+          PY
+, (root / 'fresh-core.php').read_text(), re.M).group(1) == manifest['version']
+          assert manifest['download_url'].endswith('/download/fresh-core.zip')
+          print('Installation ZIP and update.json verified')
+          PY
