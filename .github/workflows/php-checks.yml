@@ -11,3 +11,5 @@ jobs:
         run: find . -name '*.php' -print0 | xargs -0 -n 1 php -l
       - name: CRM bridge smoke
         run: php -d zend.assertions=1 -d assert.exception=1 tests/crm-bridge-smoke.php
+      - name: Batch export smoke
+        run: php tests/batch-export-smoke.php
