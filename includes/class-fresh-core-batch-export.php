@@ -60,18 +60,25 @@ final class Fresh_Core_Batch_Export {
     public static function start(): array {
         if ( ! Fresh_Core_Export::enabled() ) { return array('ok'=>false,'message'=>'Statický konektor je vypnutý.'); }
         $old = self::status();
-        if ( in_array( $old['status'] ?? '', array('queued','running'), true ) ) {
-            self::enqueue(); return array('ok'=>true,'status'=>'already_running','completed'=>(int)($old['completed']??0),'total'=>(int)($old['total']??0));
+        if ( in_array( $old['status'] ?? '', array('queued','running','waiting_for_scheduler'), true ) ) {
+            $queued = self::enqueue();
+            if ( $queued && $old['status'] === 'waiting_for_scheduler' ) {
+                $old['status'] = 'queued';
+                $old['updated_at_gmt'] = self::now();
+                update_option(self::OPT,$old,false);
+                self::public_status($old);
+            }
+            return array('ok'=>$queued,'status'=>$queued?'already_running':'waiting_for_scheduler','completed'=>(int)($old['completed']??0),'total'=>(int)($old['total']??0));
         }
         $id = gmdate('YmdHis') . '-' . strtolower( wp_generate_password(6,false,false) );
         $steps = self::plan();
         $base = Fresh_Core_Export::base_dir();
-        if ( ! wp_mkdir_p( $base.'/snapshots/'.$id ) ) { return array('ok'=>false,'message'=>'Nelze vytvořit složku snapshotu.'); }
+        if ( ! Fresh_Core_Export::ensure_dir() || ! wp_mkdir_p( $base.'/snapshots/'.$id ) ) { return array('ok'=>false,'message'=>'Nelze vytvořit složku snapshotu.'); }
         $state = array('id'=>$id,'status'=>'queued','started_at_gmt'=>self::now(),'updated_at_gmt'=>self::now(),'completed'=>0,'total'=>count($steps),'steps'=>$steps,'files'=>array(),'errors'=>array(),'dirty_start'=>get_option('fresh_core_export_dirty',0),'elapsed_ms'=>0);
         update_option(self::OPT,$state,false);
         self::public_status($state);
         $queued = self::enqueue();
-        if ( ! $queued ) { $state['status']='waiting_for_scheduler'; $state['errors'][]='WP-Cron refused to schedule; run wp eval Fresh_Core_Batch_Export::process() manually.'; update_option(self::OPT,$state,false); }
+        if ( ! $queued ) { $state['status']='waiting_for_scheduler'; $state['errors'][]='WP-Cron refused to schedule; run wp eval Fresh_Core_Batch_Export::process() manually.'; update_option(self::OPT,$state,false); self::public_status($state); }
         return array('ok'=>$queued,'status'=>$state['status'],'completed'=>0,'total'=>count($steps),'job_id'=>$id);
     }
     private static function write( array &$s, string $path, $data ): void {
@@ -87,16 +94,35 @@ final class Fresh_Core_Batch_Export {
     private static function seo_append( array &$s, array $rows, bool $last=false ): void {
         $path = Fresh_Core_Export::base_dir().'/snapshots/'.$s['id'].'/seo/index.json';
         if ( ! wp_mkdir_p(dirname($path)) ) { throw new RuntimeException('SEO folder not writable'); }
-        $h = fopen($path,'ab'); if (!$h) { throw new RuntimeException('Cannot append SEO index'); }
-        if ( ftell($h)===0 ) { fwrite($h, '{"generated_at_gmt":'.wp_json_encode(self::now()).',"provider":'.wp_json_encode(Fresh_Core_SEO::provider()).',"capabilities":'.wp_json_encode(Fresh_Core_SEO::capabilities()).',"items":['); }
-        foreach ($rows as $item) {
-            $encoded = wp_json_encode($item,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
-            if (false === $encoded) { fclose($h); throw new RuntimeException('SEO item encoding failed'); }
-            if ( ! empty($s['seo_items']) ) { fwrite($h,','); }
-            fwrite($h,$encoded); $s['seo_items'] = (int)($s['seo_items']??0)+1;
-        }
-        if ($last) { fwrite($h,']}'); }
-        fclose($h);
+        $h = fopen($path,'c+b'); if (!$h) { throw new RuntimeException('Cannot append SEO index'); }
+        try {
+            $stat = fstat($h);
+            $size = (int)($stat['size'] ?? 0);
+            $offset = (int)($s['seo_bytes'] ?? $size);
+            // A previous worker may have written bytes before persisting its state.
+            if ($size < $offset || ($size > $offset && !ftruncate($h,$offset)) || fseek($h,$offset)!==0) {
+                throw new RuntimeException('SEO index resume failed');
+            }
+            $chunk = '';
+            if ($offset === 0) {
+                $chunk = '{"generated_at_gmt":'.wp_json_encode(self::now()).',"provider":'.wp_json_encode(Fresh_Core_SEO::provider()).',"capabilities":'.wp_json_encode(Fresh_Core_SEO::capabilities()).',"items":[';
+            }
+            $count = (int)($s['seo_items'] ?? 0);
+            foreach ($rows as $item) {
+                $encoded = wp_json_encode($item,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+                if (false === $encoded) { throw new RuntimeException('SEO item encoding failed'); }
+                $chunk .= ($count ? ',' : '').$encoded;
+                $count++;
+            }
+            if ($last) { $chunk .= ']}'; }
+            if (strlen($chunk) !== fwrite($h,$chunk) || !fflush($h)) {
+                ftruncate($h,$offset);
+                throw new RuntimeException('SEO index write failed');
+            }
+            $s['seo_items']=$count;
+            $s['seo_bytes']=$offset+strlen($chunk);
+        } finally { fclose($h); }
+        clearstatcache(true,$path);
         if ($last) { $rel='snapshots/'.$s['id'].'/seo/index.json'; $s['files'][]=array('file'=>'seo/index.json','url'=>trailingslashit(Fresh_Core_Export::base_url()).$rel,'bytes'=>filesize($path),'sha256'=>hash_file('sha256',$path),'part_number'=>(int)$s['completed']+1,'total_parts'=>(int)$s['total'],'is_last'=>false); }
     }
     private static function public_status(array $s): void {
@@ -127,7 +153,7 @@ final class Fresh_Core_Batch_Export {
         elseif ($k==='diagnostics') { self::write($s,'diagnostics.json',Fresh_Core_Export::diagnostics()); }
         elseif ($k==='plugins-registry') { self::write($s,'plugins/registry.json',$stamp+array('schema'=>'fresh-console/1.0','items'=>Fresh_Core_Console::manifest_registry())); }
         elseif ($k==='orders') { self::write($s,'commerce/orders.json',Fresh_Core_Content_Bridge::orders_feed_data(1,1000)); }
-        elseif ($k==='seo-open') { $s['seo_items']=0; }
+        elseif ($k==='seo-open') { $s['seo_items']=0; $s['seo_bytes']=0; }
         elseif ($k==='seo-page') {
             $q=new WP_Query(array('post_type'=>$step['types'],'post_status'=>array('publish','draft','pending','future','private'),'posts_per_page'=>self::CHUNK,'offset'=>$step['offset'],'orderby'=>'ID','order'=>'ASC','fields'=>'ids','no_found_rows'=>true));
             $items=array();foreach($q->posts as $id) { $item=Fresh_Core_SEO::item((int)$id);if($item) $items[]=$item; }
@@ -143,7 +169,9 @@ final class Fresh_Core_Batch_Export {
     private static function publish(array &$s): void {
         $old = json_decode((string)@file_get_contents(Fresh_Core_Export::base_dir().'/manifest.json'),true);
         $old = is_array($old)?$old:array();
-        $manifest=$old;
+        $metadata=Fresh_Core_Export::manifest_metadata(trailingslashit(Fresh_Core_Export::base_url()).'snapshots/'.$s['id'].'/commerce/orders.json');
+        $manifest=array_replace($old,$metadata);
+        $manifest['capabilities']=array_replace((array)($old['capabilities']??array()),$metadata['capabilities']);
         $manifest['fresh_core_version']=FRESH_CORE_VERSION;
         $manifest['generated_at_gmt']=self::now();
         $manifest['generation_seconds']=round($s['elapsed_ms']/1000,3);
@@ -151,7 +179,7 @@ final class Fresh_Core_Batch_Export {
         $manifest['snapshot_id']=$s['id'];
         $manifest['batch_status_url']=trailingslashit(Fresh_Core_Export::base_url()).'batch-status.json';
         $manifest['batch_delivery']=array('mode'=>'snapshot','total_parts'=>$s['total'],'completed_parts'=>$s['total'],'is_last'=>true,'status'=>'complete');
-        $manifest['capabilities']=array_merge(is_array($old['capabilities']??null)?$old['capabilities']:array(),array('seo_bridge'=>true,'content_export'=>true,'central_updates'=>true,'batch_export'=>true));
+        $manifest['capabilities']=array_merge($manifest['capabilities'],array('seo_bridge'=>true,'content_export'=>true,'central_updates'=>true,'batch_export'=>true));
         $manifest['site']=array('url'=>home_url('/'),'name'=>get_bloginfo('name'));
         // Reject missing/truncated outputs rather than advertising partial data.
         $dir=Fresh_Core_Export::base_dir();
