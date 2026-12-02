@@ -24,6 +24,11 @@ final class Fresh_Core_Admin {
         $action = sanitize_key( $_POST['fresh_core_action'] ?? 'settings' );
 
         if ( 'regenerate' === $action ) {
+            $job = Fresh_Core_Batch_Export::status();
+            if (in_array($job['status']??'',array('queued','running','waiting_for_scheduler'),true)) {
+                self::store_result('regenerate',array('ok'=>false,'message'=>'Nejprve dokončete probíhající export. Obnova klíčů by zneplatnila jeho cestu.'));
+                wp_safe_redirect(admin_url('admin.php?page=fresh-crackers-core')); exit;
+            }
             update_option( 'fresh_core_access_key', wp_generate_password( 64, false, false ), false );
             Fresh_Core_Auth::regenerate_write_key();
             Fresh_Core_Export::regenerate_token();
@@ -42,6 +47,10 @@ final class Fresh_Core_Admin {
             self::store_result( 'seo-summary', Fresh_Core_SEO::calculate_local_summary() );
         } elseif ( 'refresh' === $action ) {
             self::store_result( 'refresh', Fresh_Core_Export::refresh() );
+        } elseif ( 'process-batch' === $action ) {
+            Fresh_Core_Batch_Export::process();
+            $job = Fresh_Core_Batch_Export::status();
+            self::store_result('process-batch',array('ok'=>($job['status']??'')!=='failed','message'=>'Stav: '.($job['status']??'not_started')));
         } elseif ( 'import-seo' === $action ) {
             $source = sanitize_key( $_POST['seo_import_source'] ?? '' );
             $result = Fresh_Core_SEO::import_to_native( $source );
@@ -205,7 +214,10 @@ final class Fresh_Core_Admin {
         if ($type === 'write') { $value = Fresh_Core_Auth::get_write_key(); }
         elseif ($type === 'accounting') { $value = Fresh_Core_Accounting::get_key(); }
         elseif ($type === 'rest') { $value = Fresh_Core_Auth::get_key(); }
-        elseif ($type === 'manifest') { $value = Fresh_Core_Export::manifest_url(); }
+        elseif ($type === 'manifest') {
+            if (!is_file(Fresh_Core_Export::base_dir().'/manifest.json')) { wp_send_json_error(array('message'=>'Manifest ještě není vytvořen.'),409); }
+            $value = Fresh_Core_Export::manifest_url();
+        }
         elseif ($type === 'invoice') { $value = Fresh_Core_Accounting::get_invoice_write_key(); }
         elseif ($type === 'snapshot') { $value = add_query_arg( 'fresh_core_key', Fresh_Core_Auth::get_key(), rest_url( 'fresh-core/v1/snapshot' ) ); }
         else { wp_send_json_error(array('message'=>'Unknown credential'),400); }
@@ -231,6 +243,11 @@ final class Fresh_Core_Admin {
         ) );
     }
 
+    private static function status_label(string $status): string {
+        $labels = array('not_started'=>'Nevytvořeno','queued'=>'Ve frontě','running'=>'Probíhá','waiting_for_scheduler'=>'Čeká na plánovač','completed'=>'Dokončeno','failed'=>'Chyba');
+        return $labels[$status] ?? $status;
+    }
+
     public static function page(): void {
         if (!current_user_can('manage_options')) { return; }
         $batch = Fresh_Core_Batch_Export::status();
@@ -252,6 +269,7 @@ final class Fresh_Core_Admin {
           .fc-simple .fc-banner h1{color:#fff;margin:0 0 6px;font-size:29px}.fc-simple .fc-banner p{color:#dbe8d0;margin:0}
           .fc-simple .fc-panel{background:#fff;border:1px solid #dfe5da;border-radius:14px;padding:22px;margin:17px 0;box-shadow:0 2px 12px #00000006}
           .fc-simple .fc-panel h2{margin:0 0 12px;font-size:20px}
+          .fc-simple .button-primary{background:#9EC415;border-color:#789700;color:#111;font-weight:600}
           .fc-simple .fc-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0}
           .fc-simple .fc-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
           .fc-simple .fc-progress{background:#e8ede3;border-radius:9px;overflow:hidden;height:10px;margin:13px 0}
@@ -274,12 +292,13 @@ final class Fresh_Core_Admin {
             <?php endif; ?>
             <p id="fc-published" aria-live="polite"><strong><?php echo $export_available ? 'Manifest je vytvořen' : 'Manifest zatím neexistuje – nejprve vytvořte export.'; ?></strong></p>
             <p class="fc-muted">Poslední úspěšný export: <strong><?php echo $last ? esc_html(self::local_time($last)) : 'Zatím není'; ?></strong></p>
-            <div class="fc-row"><span>Aktuální úloha: <strong id="fc-export-status"><?php echo esc_html($status); ?></strong></span><strong id="fc-export-progress"><?php echo $completed . ' / ' . $total; ?> kroků (<?php echo esc_html($progress); ?> %)</strong></div>
+            <div class="fc-row"><span>Aktuální úloha: <strong id="fc-export-status"><?php echo esc_html(self::status_label($status)); ?></strong></span><strong id="fc-export-progress"><?php echo $completed . ' / ' . $total; ?> kroků (<?php echo esc_html($progress); ?> %)</strong></div>
             <div class="fc-progress" id="fc-export-bar" role="progressbar" aria-valuenow="<?php echo esc_attr($progress); ?>" aria-valuemin="0" aria-valuemax="100"><div style="width:<?php echo esc_attr($progress); ?>%"></div></div>
             <?php if(in_array($status,array('running','queued','waiting_for_scheduler'),true)): ?><p class="fc-muted">Export probíhá postupně. Přesný čas dokončení není garantován; stav se aktualizuje po jednotlivých dávkách.</p><?php endif; ?>
             <?php if($status === 'failed'): ?><p style="color:#a42929"><strong>Poslední úloha selhala:</strong> <?php echo esc_html(wp_json_encode(array_slice((array)($batch['errors']??array()),-1))); ?></p><?php endif; ?>
             <div class="fc-actions">
               <?php self::button_form('refresh','Vytvořit / obnovit export','primary'); ?>
+              <?php if(in_array($status,array('queued','running','waiting_for_scheduler'),true)): self::button_form('process-batch','Zpracovat jednu dávku ručně'); endif; ?>
               <a class="button" href="<?php echo esc_url(admin_url('admin.php?page=fresh-crackers-core')); ?>">Aktualizovat stav</a>
               <?php if($export_available): ?><a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=fresh_core_download_snapshot'),'fresh_core_download_snapshot')); ?>">Stáhnout export ZIP</a><?php endif; ?>
             </div>
@@ -365,13 +384,18 @@ final class Fresh_Core_Admin {
             </table>
 
           </details>
-          <details class="fc-panel"><summary>Diagnostika a rozsah exportu</summary>
+          <details class="fc-panel" <?php if(isset($_GET['diagnostics']) && $_GET['diagnostics']==='1') echo 'open'; ?>><summary>Diagnostika a rozsah exportu</summary>
+            <p><a class="button" href="<?php echo esc_url(admin_url('admin.php?page=fresh-crackers-core&diagnostics=1')); ?>">Načíst provozní statistiky</a></p>
+            <?php if(isset($_GET['diagnostics']) && $_GET['diagnostics']==='1'): ?>
             <?php $fc_metrics = Fresh_Core_Telemetry::summary( 24 ); ?>
             <div style="margin:15px 0">
                 <h2 style="margin-top:0">Provoz a výkon – posledních 24 hodin</h2>
                 <p>Vzorkované HTTP požadavky: <strong><?php echo (int) $fc_metrics['count']; ?></strong> · Pomalé/chybové: <strong><?php echo (int) $fc_metrics['slow_or_error']; ?></strong> · Nejvyšší naměřená paměť: <strong><?php echo esc_html( $fc_metrics['peak_mb'] ); ?> MB</strong>.</p>
                 <p>Bezpečný vzorkovaný sběr; žádné celé URL, IP adresy, cookies, SQL dotazy ani osobní údaje. Podrobné reporty generovat pouze na vyžádání.</p>
                 <p><code>wp eval 'print_r(Fresh_Core_Telemetry::summary(24));'</code></p>
+            </div>
+            <?php endif; ?>
+            <div class="fc-actions">
                 <form method="post" action="<?php echo esc_url( admin_url('admin-post.php') ); ?>">
                     <?php wp_nonce_field('fresh_core_save'); ?>
                     <input type="hidden" name="action" value="fresh_core_save"><input type="hidden" name="fresh_core_action" value="seo-summary">
@@ -414,7 +438,8 @@ final class Fresh_Core_Admin {
               const response=await fetch(ajaxurl,{method:'POST',body:data,credentials:'same-origin'});
               const result=await response.json();if(!result.success)return;
               const s=result.data,pct=Math.max(0,Math.min(100,Number(s.percent)||0));
-              document.getElementById('fc-export-status').textContent=s.status;
+              const labels={not_started:'Nevytvořeno',queued:'Ve frontě',running:'Probíhá',waiting_for_scheduler:'Čeká na plánovač',completed:'Dokončeno',failed:'Chyba'};
+              document.getElementById('fc-export-status').textContent=labels[s.status]||s.status;
               document.getElementById('fc-published').textContent=s.published?'Manifest je vytvořen':'Manifest zatím neexistuje – nejprve vytvořte export.';
               active=['running','queued','waiting_for_scheduler'].includes(s.status);
               document.getElementById('fc-export-progress').textContent=s.completed+' / '+s.total+' kroků ('+pct+' %)';
@@ -427,7 +452,7 @@ final class Fresh_Core_Admin {
           }
           poll();setInterval(()=>{if(active)poll()},12000);
         })();</script>
-        <script>(function(){const nonce=<?php echo wp_json_encode(wp_create_nonce('fresh_core_reveal_secret')); ?>;document.querySelectorAll('.fc-reveal').forEach(function(b){b.addEventListener('click',async function(){const type=b.dataset.type,input=document.getElementById('fc-secret-'+type);if(input.type==='text'){input.type='password';b.textContent='Zobrazit';return;}if(!input.value){const data=new URLSearchParams({action:'fresh_core_reveal_secret',nonce:nonce,type:type});b.disabled=true;try{const r=await fetch(ajaxurl,{method:'POST',credentials:'same-origin',body:data});const j=await r.json();if(!j.success)throw new Error('Access denied');input.value=j.data.value;input.parentNode.querySelector('.fc-copy').disabled=false;}catch(e){alert('Klíč se nepodařilo načíst.');}finally{b.disabled=false;}}if(input.value){input.type='text';b.textContent='Skrýt';}});});document.querySelectorAll('.fc-copy').forEach(function(b){b.addEventListener('click',function(){const input=document.getElementById('fc-secret-'+b.dataset.type);if(input.value&&navigator.clipboard){navigator.clipboard.writeText(input.value);}});});})();</script>
+        <script>(function(){const nonce=<?php echo wp_json_encode(wp_create_nonce('fresh_core_reveal_secret')); ?>;document.querySelectorAll('.fc-reveal').forEach(function(b){b.addEventListener('click',async function(){const type=b.dataset.type,input=document.getElementById('fc-secret-'+type);if(input.type==='text'){input.type='password';b.textContent='Zobrazit';return;}if(!input.value){const data=new URLSearchParams({action:'fresh_core_reveal_secret',nonce:nonce,type:type});b.disabled=true;try{const r=await fetch(ajaxurl,{method:'POST',credentials:'same-origin',body:data});const j=await r.json();if(!j.success)throw new Error(j.data?.message||'Klíč se nepodařilo načíst.');input.value=j.data.value;input.parentNode.querySelector('.fc-copy').disabled=false;}catch(e){alert(e.message||'Klíč se nepodařilo načíst.');}finally{b.disabled=false;}}if(input.value){input.type='text';b.textContent='Skrýt';}});});document.querySelectorAll('.fc-copy').forEach(function(b){b.addEventListener('click',function(){const input=document.getElementById('fc-secret-'+b.dataset.type);if(input.value&&navigator.clipboard){navigator.clipboard.writeText(input.value);}});});})();</script>
         <?php
     }
 
