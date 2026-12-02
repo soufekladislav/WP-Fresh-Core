@@ -126,14 +126,15 @@ final class Fresh_Core_Export {
         return trailingslashit( self::base_url() ) . 'manifest.json';
     }
 
-    private static function ensure_dir(): bool {
+    public static function ensure_dir(): bool {
         $dir = self::base_dir();
         if ( ! wp_mkdir_p( $dir ) ) { return false; }
-        // Prevent directory listing on Apache; harmless on other servers.
-        if ( ! file_exists( $dir . '/.htaccess' ) ) {
-            @file_put_contents( $dir . '/.htaccess', "Options -Indexes\n<IfModule mod_headers.c>\nHeader set X-Robots-Tag \"noindex, nofollow\"\nHeader set Cache-Control \"no-store, max-age=0\"\n</IfModule>\n" );
+        // Protect both the token listing and the files below the token.
+        foreach ( array( dirname($dir), $dir ) as $protected ) {
+            $rules = "Options -Indexes\n<IfModule mod_headers.c>\nHeader set X-Robots-Tag \"noindex, nofollow\"\nHeader set Cache-Control \"no-store, max-age=0\"\n</IfModule>\n";
+            if ( ! file_exists( $protected . '/.htaccess' ) && false === @file_put_contents( $protected . '/.htaccess', $rules, LOCK_EX ) ) { return false; }
+            if ( ! file_exists( $protected . '/index.html' ) && false === @file_put_contents( $protected . '/index.html', '', LOCK_EX ) ) { return false; }
         }
-        if ( ! file_exists( $dir . '/index.html' ) ) { @file_put_contents( $dir . '/index.html', '' ); }
         return true;
     }
 
@@ -281,6 +282,76 @@ final class Fresh_Core_Export {
         );
     }
 
+    /** Shared metadata contract for both legacy and batch snapshots. */
+    public static function manifest_metadata( string $orders_feed_url ): array {
+        return array(
+            'fresh_core_version' => FRESH_CORE_VERSION,
+            'read_only' => true,
+            'capabilities' => array(
+                'elementor_full_document_export' => true,
+                'elementor_pro_theme_conditions' => true,
+                'elementor_site_kit' => true,
+                'elementor_widget_inventory' => true,
+                'elementor_dynamic_tags_and_globals' => true,
+                'seo_bridge' => true,
+                'seo_provider' => Fresh_Core_SEO::provider(),
+                'seo_provider_mode' => Fresh_Core_SEO::provider_mode(),
+                'seo_detected_providers' => Fresh_Core_SEO::detected_providers(),
+                'module_contract_version' => 1,
+                'module_registry' => true,
+                'event_log' => true,
+                'wp_seo_dashboard' => true,
+                'wp_seo_editor' => true,
+                'seo_write_enabled' => Fresh_Core_Auth::write_enabled(),
+                'seo_write_requires_separate_key' => true,
+                'image_alt_read' => true,
+                'image_alt_write' => Fresh_Core_Auth::write_enabled(),
+                'image_url_resolve' => true,
+                'content_bridge' => true,
+                'content_export' => true,
+                'content_preview_url' => true,
+                'content_status' => true,
+                'content_write_enabled' => Fresh_Core_Auth::write_enabled(),
+                'content_write_requires_separate_key' => true,
+                'analytics_summary' => true,
+                'page_roles' => true,
+                'commerce_orders_read' => true,
+                'commerce_orders_sanitized' => true,
+                'commerce_orders_customer_pii' => false,
+                'accounting_bridge' => true,
+                'accounting_enabled' => Fresh_Core_Accounting::enabled(),
+                'accounting_requires_separate_key' => true,
+                'central_updates' => true,
+            ),
+            'privacy' => array(
+                'user_rows_exposed' => false,
+                'order_customer_rows_exposed' => false,
+                'sanitized_order_financial_rows_exposed' => true,
+                'accounting_customer_data_in_static_export' => false,
+                'accounting_customer_data_requires_private_api' => true,
+                'generic_option_values_exposed' => false,
+                'generic_meta_values_exposed' => false,
+            ),
+            'site' => array( 'url' => home_url( '/' ), 'name' => get_bloginfo( 'name' ) ),
+            'commerce' => array(
+                'orders_feed_url' => $orders_feed_url,
+                'orders_rest_endpoint' => rest_url( 'fresh-core/v1/commerce/orders' ),
+                'orders_feed_auth' => 'manifest-token-path',
+                'orders_rest_auth' => 'Fresh Core READ key',
+                'orders_customer_pii' => false,
+                'accounting_orders_endpoint' => rest_url( 'fresh-core/v1/accounting/orders' ),
+                'accounting_order_detail_endpoint' => rest_url( 'fresh-core/v1/accounting/orders/{id}' ),
+                'accounting_auth_header' => 'X-Fresh-Core-Accounting-Key',
+                'accounting_enabled' => Fresh_Core_Accounting::enabled(),
+            ),
+            'updates' => array(
+                'product_url' => Fresh_Core_Updater::product_url(),
+                'manifest_url' => Fresh_Core_Updater::manifest_url(),
+                'auto_updates_enabled' => Fresh_Core_Updater::auto_enabled(),
+            ),
+        );
+    }
+
     public static function refresh(): array {
         // Public legacy API now queues a bounded snapshot, never blocks the admin request.
         return Fresh_Core_Batch_Export::start();
@@ -345,75 +416,10 @@ final class Fresh_Core_Export {
             if ( $meta ) { $files[] = $meta; }
         }
 
-        $manifest = array(
-            'fresh_core_version' => FRESH_CORE_VERSION,
-            'generated_at_gmt' => gmdate( 'c' ),
-            'generation_seconds' => round( microtime( true ) - $started, 3 ),
-            'read_only' => true,
-            'capabilities' => array(
-                'elementor_full_document_export' => true,
-                'elementor_pro_theme_conditions' => true,
-                'elementor_site_kit' => true,
-                'elementor_widget_inventory' => true,
-                'elementor_dynamic_tags_and_globals' => true,
-                'seo_bridge' => true,
-                'seo_provider' => Fresh_Core_SEO::provider(),
-                'seo_provider_mode' => Fresh_Core_SEO::provider_mode(),
-                'seo_detected_providers' => Fresh_Core_SEO::detected_providers(),
-                'module_contract_version' => 1,
-                'module_registry' => true,
-                'event_log' => true,
-                'wp_seo_dashboard' => true,
-                'wp_seo_editor' => true,
-                'seo_write_enabled' => Fresh_Core_Auth::write_enabled(),
-                'seo_write_requires_separate_key' => true,
-                'image_alt_read' => true,
-                'image_alt_write' => Fresh_Core_Auth::write_enabled(),
-                'image_url_resolve' => true,
-                'content_bridge' => true,
-                'content_export' => true,
-                'content_preview_url' => true,
-                'content_status' => true,
-                'content_write_enabled' => Fresh_Core_Auth::write_enabled(),
-                'content_write_requires_separate_key' => true,
-                'analytics_summary' => true,
-                'page_roles' => true,
-                'commerce_orders_read' => true,
-                'commerce_orders_sanitized' => true,
-                'commerce_orders_customer_pii' => false,
-                'accounting_bridge' => true,
-                'accounting_enabled' => Fresh_Core_Accounting::enabled(),
-                'accounting_requires_separate_key' => true,
-                'central_updates' => true,
-            ),
-            'privacy' => array(
-                'user_rows_exposed' => false,
-                'order_customer_rows_exposed' => false,
-                'sanitized_order_financial_rows_exposed' => true,
-                'accounting_customer_data_in_static_export' => false,
-                'accounting_customer_data_requires_private_api' => true,
-                'generic_option_values_exposed' => false,
-                'generic_meta_values_exposed' => false,
-            ),
-            'site' => array( 'url' => home_url( '/' ), 'name' => get_bloginfo( 'name' ) ),
-            'commerce' => array(
-                'orders_feed_url' => trailingslashit( self::base_url() ) . 'commerce/orders.json',
-                'orders_rest_endpoint' => rest_url( 'fresh-core/v1/commerce/orders' ),
-                'orders_feed_auth' => 'manifest-token-path',
-                'orders_rest_auth' => 'Fresh Core READ key',
-                'orders_customer_pii' => false,
-                'accounting_orders_endpoint' => rest_url( 'fresh-core/v1/accounting/orders' ),
-                'accounting_order_detail_endpoint' => rest_url( 'fresh-core/v1/accounting/orders/{id}' ),
-                'accounting_auth_header' => 'X-Fresh-Core-Accounting-Key',
-                'accounting_enabled' => Fresh_Core_Accounting::enabled(),
-            ),
-            'updates' => array(
-                'product_url' => Fresh_Core_Updater::product_url(),
-                'manifest_url' => Fresh_Core_Updater::manifest_url(),
-                'auto_updates_enabled' => Fresh_Core_Updater::auto_enabled(),
-            ),
-            'files' => $files,
-        );
+        $manifest = self::manifest_metadata( trailingslashit( self::base_url() ) . 'commerce/orders.json' );
+        $manifest['generated_at_gmt'] = gmdate( 'c' );
+        $manifest['generation_seconds'] = round( microtime( true ) - $started, 3 );
+        $manifest['files'] = $files;
         $manifest_meta = self::write_json( 'manifest.json', $manifest );
         update_option( 'fresh_core_export_last_run', gmdate( 'c' ), false );
         update_option( 'fresh_core_export_last_result', array(
