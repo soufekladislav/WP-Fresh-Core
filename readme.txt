@@ -2,7 +2,7 @@
 Contributors: Fresh Crackers
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 0.7.8
+Stable tag: 0.7.10
 
 Shared integration layer for Fresh WordPress projects and virtual employees.
 
@@ -52,6 +52,13 @@ Fresh Core 0.5.0 does NOT claim universal one-click replacement of a full SEO su
 * Generic wp_options/postmeta values, users, customer rows, orders, passwords and API secrets are not exported.
 
 == Changelog ==
+
+= 0.7.10 =
+* Unified administration with a single configuration and expandable advanced settings.
+* Correct first snapshot metadata and resilient batched SEO JSON output.
+* Explicit manifest readiness, manual batch recovery and on-demand diagnostics.
+* Preserves existing REST API, keys and options.
+
 
 = 0.6.0 =
 * Preserves legacy Fresh Core READ/WRITE and publishing contracts used by Linda, Boban and Karel.
