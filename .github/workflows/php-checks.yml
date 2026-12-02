@@ -17,7 +17,7 @@ jobs:
         if: ${{ hashFiles('download/fresh-core.zip') != '' }}
         run: |
           python3 - <<'PY'
-          import hashlib, json, pathlib, re, zipfile
+          import hashlib, json, pathlib, zipfile
           root = pathlib.Path('.')
           package = root / 'download/fresh-core.zip'
           manifest = json.loads((root / 'download/update.json').read_text())
@@ -29,11 +29,8 @@ jobs:
               assert set(z.namelist()) == set(expected)
               for name, p in expected.items():
                   assert z.read(name) == p.read_bytes(), name
-          assert re.search(r'^ \* Version: (.+), (root / 'fresh-core.php').read_text(), re.M).group(1) == manifest['version']
-          assert manifest['download_url'].endswith('/download/fresh-core.zip')
-          print('Installation ZIP and update.json verified')
-          PY
-, (root / 'fresh-core.php').read_text(), re.M).group(1) == manifest['version']
+          version = next(line.split(':', 1)[1].strip() for line in (root / 'fresh-core.php').read_text().splitlines() if line.strip().startswith('* Version:'))
+          assert version == manifest['version']
           assert manifest['download_url'].endswith('/download/fresh-core.zip')
           print('Installation ZIP and update.json verified')
           PY
