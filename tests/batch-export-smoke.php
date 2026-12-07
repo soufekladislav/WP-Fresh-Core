@@ -18,6 +18,7 @@ class Fresh_Core_SEO {static function provider(){return 'aioseo';}static functio
 class Fresh_Core_Auth {static function write_enabled(){return true;}}
 class Fresh_Core_Accounting {static function enabled(){return false;}}
 class Fresh_Core_Updater {static function product_url(){return 'https://example.test/product';}static function manifest_url(){return 'https://example.test/update.json';}static function auto_enabled(){return false;}}
+require __DIR__.'/../includes/class-fresh-core-data.php';
 require __DIR__.'/../includes/class-fresh-core-export.php';
 require __DIR__.'/../includes/class-fresh-core-batch-export.php';
 function check($ok,$msg){if(!$ok)throw new RuntimeException($msg);}
@@ -49,6 +50,7 @@ try {
     check($m['privacy']['user_rows_exposed']===false&&isset($m['updates']),'legacy contract preserved');
     check(strpos($m['commerce']['orders_feed_url'],'/snapshots/first/commerce/orders.json')!==false,'actual snapshot commerce URL');
     check($m['batch_delivery']['status']==='complete','complete delivery');
+    check($m['capabilities']['public_search']===false,'public search disabled by default');
     $previous=file_get_contents($dir.'/manifest.json');
     file_put_contents($orders,'broken');
     try{$publish->invokeArgs(null,array(&$s));throw new LogicException('Expected validation failure');}catch(RuntimeException $e){check(strpos($e->getMessage(),'Snapshot validation failed')!==false,'validation failure');}
