@@ -6,5 +6,5 @@
   "requires": "6.2",
   "requires_php": "7.4",
   "description": "Fresh Core – sdílený konektor Fresh aplikací.",
-  "changelog": "0.7.10 – jedna administrace, opravy dávkového manifestu, obnovitelné zpracování SEO indexu, diagnostika na vyžádání."
+  "changelog": "0.7.11 – veřejný katalog pro Fresh Chat, autorizované vyhledávání stránek, článků a produktů; ve výchozím stavu vypnuto."
 }
