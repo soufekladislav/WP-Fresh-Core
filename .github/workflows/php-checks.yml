@@ -2,6 +2,8 @@ name: Fresh Core PHP checks
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   php:
     runs-on: ubuntu-latest
@@ -13,6 +15,8 @@ jobs:
         run: php -d zend.assertions=1 -d assert.exception=1 tests/crm-bridge-smoke.php
       - name: Batch export smoke
         run: php tests/batch-export-smoke.php
+      - name: Build current install ZIP and update manifest
+        run: python3 scripts/package-release.py
       - name: Verify install ZIP and update manifest
         if: ${{ hashFiles('download/fresh-core.zip') != '' }}
         run: |
@@ -34,3 +38,21 @@ jobs:
           assert manifest['download_url'].endswith('/download/fresh-core.zip')
           print('Installation ZIP and update.json verified')
           PY
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: php
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || exit 0
+          python3 scripts/package-release.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add download/fresh-core.zip download/update.json
+          if ! git diff --cached --quiet; then git commit -m "Publish Fresh Core release [skip ci]" && git push origin HEAD:main; fi

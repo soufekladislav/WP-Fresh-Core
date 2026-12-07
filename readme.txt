@@ -2,7 +2,7 @@
 Contributors: Fresh Crackers
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 0.7.10
+Stable tag: 0.7.11
 
 Shared integration layer for Fresh WordPress projects and virtual employees.
 
@@ -126,3 +126,6 @@ Write access is disabled by default and uses a separate key from all read connec
 * Customer name, address, phone and e-mail are intentionally omitted.
 * Adds authenticated REST endpoint `/wp-json/fresh-core/v1/commerce/orders`.
 * WooCommerce order/payment/status changes schedule a near static-export refresh.
+
+== 0.7.11 ==
+* Authenticated, public-only search for Fresh Chat: GET /fresh-core/v1/public-search?q=... using the existing READ header. No export token or order data. Public post/page/product cards with same-site image and current storefront price. Does not expose private/draft/password-protected/member-only content; site-specific restrictions may deny more via the filter fresh_core_public_search_allowed. Public search is disabled unless FRESH_CORE_PUBLIC_SEARCH_ENABLED is explicitly true in wp-config.php. 
