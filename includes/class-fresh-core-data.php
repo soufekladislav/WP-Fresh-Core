@@ -234,17 +234,22 @@ final class Fresh_Core_Data {
         return array( 'items' => $items, 'total' => (int) $q->found_posts, 'pages' => (int) $q->max_num_pages );
     }
 
+    public static function public_search_enabled(): bool {
+        return defined( 'FRESH_CORE_PUBLIC_SEARCH_ENABLED' ) ? FRESH_CORE_PUBLIC_SEARCH_ENABLED === true : 'yes' === get_option( 'fresh_core_public_search_enabled', 'no' );
+    }
     /** Separate public storefront projection. Never reuse the broad export. */
     public static function public_search_allowed( $post ): bool {
         if ( ! $post instanceof WP_Post || 'publish' !== $post->post_status || ! empty( $post->post_password )
             || ! in_array( $post->post_type, array( 'post', 'page', 'product' ), true ) || ! is_post_publicly_viewable( $post ) ) { return false; }
+        // Reuse Advisor's stricter exclusion rules if present, without elevating a denial.
+        if ( function_exists( 'fa_public_source' ) && ! fa_public_source( $post ) ) { return false; }
         // A public descendant of a restricted parent must not leak its text.
         foreach ( get_post_ancestors( $post ) as $parent_id ) {
             $parent = get_post( $parent_id );
-            if ( ! $parent || 'publish' !== $parent->post_status || ! empty( $parent->post_password ) ) { return false; }
+            if ( ! $parent || 'publish' !== $parent->post_status || ! empty( $parent->post_password ) || ( class_exists( 'ARC_Premium' ) && is_callable( array( 'ARC_Premium', 'is_child' ) ) && ARC_Premium::is_child( $parent_id ) ) ) { return false; }
         }
         if ( class_exists( 'ARC_Premium' ) && is_callable( array( 'ARC_Premium', 'is_child' ) ) && ARC_Premium::is_child( $post->ID ) ) { return false; }
-        if ( preg_match( '/\[(?:arc_|fresh_community|fresh_account|woocommerce_(?:my_account|cart|checkout)|membership|memberpress|restrict)/i', (string) $post->post_content ) ) { return false; }
+        if ( preg_match( '/\[(?:arc_|ar_|fresh_community|fresh_account|woocommerce_(?:my_account|cart|checkout)|membership|memberpress|restrict)/i', (string) $post->post_content ) ) { return false; }
         if ( function_exists( 'wc_get_page_id' ) && in_array( (int) $post->ID, array_map( 'intval', array( wc_get_page_id( 'myaccount' ), wc_get_page_id( 'cart' ), wc_get_page_id( 'checkout' ) ) ), true ) ) { return false; }
         if ( 'product' === $post->post_type ) {
             $product = function_exists( 'wc_get_product' ) ? wc_get_product( $post->ID ) : null;

@@ -139,7 +139,7 @@ final class Fresh_Core_REST {
     }
 
     public static function public_search( WP_REST_Request $r ) {
-        if ( ! defined( 'FRESH_CORE_PUBLIC_SEARCH_ENABLED' ) || FRESH_CORE_PUBLIC_SEARCH_ENABLED !== true ) {
+        if ( ! Fresh_Core_Data::public_search_enabled() ) {
             return new WP_Error( 'fresh_core_public_search_disabled', 'Public search is disabled.', array( 'status' => 403 ) );
         }
         // Never allow an arbitrary post type, SQL, metadata or private export.

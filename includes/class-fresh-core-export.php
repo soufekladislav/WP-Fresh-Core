@@ -309,7 +309,7 @@ final class Fresh_Core_Export {
                 'image_url_resolve' => true,
                 'content_bridge' => true,
                 'content_export' => true,
-                'public_search' => defined( 'FRESH_CORE_PUBLIC_SEARCH_ENABLED' ) && FRESH_CORE_PUBLIC_SEARCH_ENABLED === true,
+                'public_search' => Fresh_Core_Data::public_search_enabled(),
                 'public_search_schema' => 'fresh-public-search/1',
                 'content_preview_url' => true,
                 'content_status' => true,

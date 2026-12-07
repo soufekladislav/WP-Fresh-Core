@@ -15,6 +15,8 @@ jobs:
         run: php -d zend.assertions=1 -d assert.exception=1 tests/crm-bridge-smoke.php
       - name: Batch export smoke
         run: php tests/batch-export-smoke.php
+      - name: Public search access smoke
+        run: php tests/public-search-smoke.php
       - name: Build current install ZIP and update manifest
         run: python3 scripts/package-release.py
       - name: Verify install ZIP and update manifest
