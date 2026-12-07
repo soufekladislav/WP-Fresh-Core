@@ -234,6 +234,70 @@ final class Fresh_Core_Data {
         return array( 'items' => $items, 'total' => (int) $q->found_posts, 'pages' => (int) $q->max_num_pages );
     }
 
+    public static function public_search_enabled(): bool {
+        return defined( 'FRESH_CORE_PUBLIC_SEARCH_ENABLED' ) ? FRESH_CORE_PUBLIC_SEARCH_ENABLED === true : 'yes' === get_option( 'fresh_core_public_search_enabled', 'no' );
+    }
+    /** Separate public storefront projection. Never reuse the broad export. */
+    public static function public_search_allowed( $post ): bool {
+        if ( ! $post instanceof WP_Post || 'publish' !== $post->post_status || ! empty( $post->post_password )
+            || ! in_array( $post->post_type, array( 'post', 'page', 'product' ), true ) || ! is_post_publicly_viewable( $post ) ) { return false; }
+        // Reuse Advisor's stricter exclusion rules if present, without elevating a denial.
+        if ( function_exists( 'fa_public_source' ) && ! fa_public_source( $post ) ) { return false; }
+        // A public descendant of a restricted parent must not leak its text.
+        foreach ( get_post_ancestors( $post ) as $parent_id ) {
+            $parent = get_post( $parent_id );
+            if ( ! $parent || 'publish' !== $parent->post_status || ! empty( $parent->post_password ) || ( class_exists( 'ARC_Premium' ) && is_callable( array( 'ARC_Premium', 'is_child' ) ) && ARC_Premium::is_child( $parent_id ) ) ) { return false; }
+        }
+        if ( class_exists( 'ARC_Premium' ) && is_callable( array( 'ARC_Premium', 'is_child' ) ) && ARC_Premium::is_child( $post->ID ) ) { return false; }
+        if ( preg_match( '/\[(?:arc_|ar_|fresh_community|fresh_account|woocommerce_(?:my_account|cart|checkout)|membership|memberpress|restrict)/i', (string) $post->post_content ) ) { return false; }
+        if ( function_exists( 'wc_get_page_id' ) && in_array( (int) $post->ID, array_map( 'intval', array( wc_get_page_id( 'myaccount' ), wc_get_page_id( 'cart' ), wc_get_page_id( 'checkout' ) ) ), true ) ) { return false; }
+        if ( 'product' === $post->post_type ) {
+            $product = function_exists( 'wc_get_product' ) ? wc_get_product( $post->ID ) : null;
+            if ( ! $product || ! $product->is_visible() || ! in_array( $product->get_catalog_visibility(), array( 'visible', 'search' ), true ) ) { return false; }
+        }
+        // A site may deny additional member-only/custom protected content.
+        return (bool) apply_filters( 'fresh_core_public_search_allowed', true, $post );
+    }
+    private static function search_text( $value, int $limit ): string {
+        $text = trim( html_entity_decode( wp_strip_all_tags( strip_shortcodes( (string) $value ) ), ENT_QUOTES, 'UTF-8' ) );
+        return wp_html_excerpt( $text, $limit, '' );
+    }
+    public static function public_search( string $query ): array {
+        $terms = preg_split( '/[^\p{L}\p{N}]+/u', $query, -1, PREG_SPLIT_NO_EMPTY );
+        $terms = array_slice( array_values( array_unique( array_filter( $terms ?: array(), static function( $t ) {
+            return strlen( $t ) >= 3 && ! in_array( strtolower( remove_accents( $t ) ), array( 'prosim','chtel','bych','najdi','vyhledej','chci','jsem','jsou','kde','jak','pro','neco','muzes','hledam','shanim','doporuc','koupit' ), true );
+        } ) ) ), 0, 5 );
+        $base = array( 'post_status' => 'publish', 'has_password' => false, 'suppress_filters' => false, 'numberposts' => 8, 'orderby' => 'relevance' );
+        $ranked = array();
+        foreach ( $terms as $term ) {
+            foreach ( array( 'post', 'page', 'product' ) as $type ) {
+                if ( ! post_type_exists( $type ) ) { continue; }
+                foreach ( get_posts( array_merge( $base, array( 'post_type' => $type, 's' => $term ) ) ) as $post ) {
+                    if ( ! self::public_search_allowed( $post ) ) { continue; }
+                    if ( ! isset( $ranked[$post->ID] ) ) { $ranked[$post->ID] = array( 'post' => $post, 'score' => 0 ); }
+                    $ranked[$post->ID]['score'] += 1 + ( stripos( remove_accents( $post->post_title ), remove_accents( $term ) ) !== false ? 3 : 0 );
+                }
+            }
+        }
+        uasort( $ranked, static function( $a, $b ) { return $b['score'] <=> $a['score']; } );
+        $rows = array(); $products = array(); $editorial = array();
+        foreach ( array_slice( $ranked, 0, 50, true ) as $item ) {
+            $post = $item['post'];
+            $row = array( 'source_id' => (string) $post->ID, 'type' => $post->post_type, 'title' => self::search_text( get_the_title( $post ), 180 ),
+                'url' => get_permalink( $post ), 'image' => get_the_post_thumbnail_url( $post, 'medium' ) ?: '', 'excerpt' => self::search_text( $post->post_excerpt ?: $post->post_content, 400 ) );
+            if ( 'product' === $post->post_type ) {
+                $product = wc_get_product( $post->ID );
+                $row['price'] = self::search_text( $product->get_price_html(), 120 );
+                $row['in_stock'] = (bool) $product->is_in_stock();
+                $products[] = $row;
+            } else { $editorial[] = $row; }
+        }
+        while ( count( $rows ) < 8 && ( $products || $editorial ) ) {
+            if ( $products ) { $rows[] = array_shift( $products ); }
+            if ( $editorial && count( $rows ) < 8 ) { $rows[] = array_shift( $editorial ); }
+        }
+        return array( 'schema' => 'fresh-public-search/1', 'site' => home_url( '/' ), 'as_of' => gmdate( 'c' ), 'items' => $rows );
+    }
     private static function event_meta( int $post_id ): ?array {
         if ( 'yes' !== get_post_meta( $post_id, '_fresh_event_enabled', true ) ) { return null; }
         $keys = array(

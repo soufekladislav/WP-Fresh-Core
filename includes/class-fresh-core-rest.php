@@ -30,6 +30,10 @@ final class Fresh_Core_REST {
         register_rest_route( 'fresh-core/v1', '/manifest', array_merge( $p, array(
             'methods' => 'GET', 'callback' => fn() => self::ok( Fresh_Core_Data::manifest() ), 'args' => self::args(),
         ) ) );
+        register_rest_route( 'fresh-core/v1', '/public-search', array_merge( $p, array(
+            'methods' => 'GET', 'callback' => array( __CLASS__, 'public_search' ),
+            'args' => array( 'q' => array( 'type' => 'string', 'required' => true ) ),
+        ) ) );
         register_rest_route( 'fresh-core/v1', '/snapshot', array_merge( $p, array(
             'methods' => 'GET', 'callback' => fn() => self::ok( Fresh_Core_Data::snapshot() ), 'args' => self::args(),
         ) ) );
@@ -134,6 +138,17 @@ final class Fresh_Core_REST {
         ) ) );
     }
 
+    public static function public_search( WP_REST_Request $r ) {
+        if ( ! Fresh_Core_Data::public_search_enabled() ) {
+            return new WP_Error( 'fresh_core_public_search_disabled', 'Public search is disabled.', array( 'status' => 403 ) );
+        }
+        // Never allow an arbitrary post type, SQL, metadata or private export.
+        $query = trim( sanitize_text_field( (string) $r['q'] ) );
+        if ( '' === $query || strlen( $query ) > 600 ) {
+            return new WP_Error( 'fresh_core_public_search_query', 'Invalid query.', array( 'status' => 400 ) );
+        }
+        return self::ok( Fresh_Core_Data::public_search( $query ) );
+    }
     private static function ok( $data ): WP_REST_Response {
         return new WP_REST_Response( array( 'success' => true, 'data' => $data ), 200 );
     }

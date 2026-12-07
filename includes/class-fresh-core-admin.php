@@ -200,7 +200,7 @@ final class Fresh_Core_Admin {
     public static function save_simple_toggle(): void {
         if ( ! current_user_can('manage_options') ) { wp_die('Forbidden',403); }
         check_admin_referer('fresh_core_console_toggle');
-        $allowed = array('fresh_core_connector_enabled','fresh_core_static_enabled','fresh_core_write_enabled','fresh_core_accounting_enabled');
+        $allowed = array('fresh_core_connector_enabled','fresh_core_static_enabled','fresh_core_write_enabled','fresh_core_accounting_enabled','fresh_core_public_search_enabled');
         $key = sanitize_key( wp_unslash($_POST['key'] ?? '') );
         if (!in_array($key,$allowed,true)) { wp_die('Invalid option',400); }
         update_option($key, !empty($_POST['enabled']) ? 'yes' : 'no', false);
@@ -261,6 +261,7 @@ final class Fresh_Core_Admin {
           'fresh_core_connector_enabled'=>array('REST konektor','Povolení čtení přes původní REST API'),
           'fresh_core_write_enabled'=>array('Zápisy','Povolit schválené změny obsahu a SEO'),
           'fresh_core_accounting_enabled'=>array('Eda – účetnictví','Povolit oddělené účetní rozhraní'),
+          'fresh_core_public_search_enabled'=>array('Fresh Chat – veřejný katalog','Povolit pouze veřejné stránky, články a viditelné produkty pro autorizovaný READ konektor. Nejdříve ověř omezení členského obsahu.'),
         );
         ?>
         <div class="wrap fc-simple" style="max-width:1180px;font-family:Poppins,Arial,sans-serif">
