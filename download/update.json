@@ -1,7 +1,7 @@
 {
-  "version": "0.7.10",
+  "version": "0.7.11",
   "download_url": "https://raw.githubusercontent.com/soufekladislav/WP-Fresh-Core/main/download/fresh-core.zip",
-  "sha256": "c36c4e6596f6d9330e0668aee8fadfef6739babc0d648a9bd97988f6bb660176",
+  "sha256": "fe599d35d300f49e651651d1442c47a252d4a971dd8461c0dc24ebe6fb47d617",
   "product_url": "https://www.freshcrackers.cz/produkt/fresh-core/",
   "requires": "6.2",
   "requires_php": "7.4",
