@@ -1,7 +1,7 @@
 {
   "version": "0.7.11",
   "download_url": "https://www.freshcrackers.cz/wp-content/uploads/fresh-crackers/fresh-core/fresh-core.zip",
-  "sha256": "fe599d35d300f49e651651d1442c47a252d4a971dd8461c0dc24ebe6fb47d617",
+  "sha256": "35e1175305f926f84caa3a65b862fbbb3a840ce901a31df867aea5cf3d742dbb",
   "product_url": "https://www.freshcrackers.cz/produkt/fresh-core/",
   "requires": "6.2",
   "requires_php": "7.4",
