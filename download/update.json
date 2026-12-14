@@ -1,0 +1,10 @@
+{
+  "version": "0.7.12",
+  "download_url": "https://raw.githubusercontent.com/soufekladislav/WP-Fresh-Core/main/download/fresh-core.zip",
+  "sha256": "a810ea3b84e621fc5122924726815a8edc69117d3cadf02eba45f223aa78209c",
+  "product_url": "https://www.freshcrackers.cz/produkt/fresh-core/",
+  "requires": "6.2",
+  "requires_php": "7.4",
+  "description": "Fresh Core – sdílený konektor Fresh aplikací.",
+  "changelog": "0.7.12 – aktualizace Fresh Core."
+}
