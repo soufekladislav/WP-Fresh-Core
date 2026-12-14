@@ -9,6 +9,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check runtime completeness
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          root=pathlib.Path('.')
+          for name in re.findall(r"require_once FRESH_CORE_DIR \\. '([^']+)'", (root/'fresh-core.php').read_text()):
+              assert (root/name).is_file(), 'Missing runtime file: '+name
+          assert (root/'scripts/package-release.py').is_file()
+          PY
       - name: PHP syntax
         run: find . -name '*.php' -print0 | xargs -0 -n 1 php -l
       - name: CRM bridge smoke
@@ -39,11 +48,9 @@ jobs:
                   assert z.read(name) == p.read_bytes(), name
           version = next(line.split(':', 1)[1].strip() for line in (root / 'fresh-core.php').read_text().splitlines() if line.strip().startswith('* Version:'))
           assert version == manifest['version']
-          assert manifest['download_url'].endswith('/download/fresh-core.zip')
-          public = json.loads((root / 'download/public/update.json').read_text())
-          assert public == dict(manifest, download_url='https://www.freshcrackers.cz/wp-content/uploads/fresh-crackers/fresh-core/fresh-core.zip')
-          assert manifest['download_url'] == 'https://raw.githubusercontent.com/soufekladislav/WP-Fresh-Core/main/download/fresh-core.zip'
-          print('Installation ZIP and both distribution manifests verified')
+          assert manifest['download_url'] == 'https://www.freshcrackers.cz/wp-content/uploads/fresh-crackers/fresh-core/fresh-core.zip'
+          assert not (root / 'download/public').exists()
+          print('Installation ZIP and single distribution manifest verified')
           PY
 
   publish:
@@ -61,5 +68,5 @@ jobs:
           python3 scripts/package-release.py
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add download/fresh-core.zip download/update.json download/public/update.json
+          git add download/fresh-core.zip download/update.json
           if ! git diff --cached --quiet; then git commit -m "Publish Fresh Core release [skip ci]" && git push origin HEAD:main; fi
