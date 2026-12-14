@@ -2,11 +2,15 @@
 Contributors: Fresh Crackers
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 0.7.11
+Stable tag: 0.7.12
 
 Shared integration layer for Fresh WordPress projects and virtual employees.
 
 Fresh Core exposes sanitized site data through read-only connectors and an optional allow-listed write bridge. Specialist intelligence remains in the specialist applications (Boban, Linda and future Fresh employees).
+
+== Highlights in 0.7.12 ==
+
+* Adds featured thumbnails to standard RSS2 post feeds using Media RSS. No extra network requests, settings, or database migrations. Private and password-protected posts are excluded. Existing feed URLs and enclosures are unchanged.
 
 == Highlights in 0.6.0 ==
 
