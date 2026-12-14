@@ -1,10 +1,10 @@
 {
-  "version": "0.7.11",
+  "version": "0.7.12",
   "download_url": "https://www.freshcrackers.cz/wp-content/uploads/fresh-crackers/fresh-core/fresh-core.zip",
-  "sha256": "35e1175305f926f84caa3a65b862fbbb3a840ce901a31df867aea5cf3d742dbb",
+  "sha256": "a810ea3b84e621fc5122924726815a8edc69117d3cadf02eba45f223aa78209c",
   "product_url": "https://www.freshcrackers.cz/produkt/fresh-core/",
   "requires": "6.2",
   "requires_php": "7.4",
   "description": "Fresh Core – sdílený konektor Fresh aplikací.",
-  "changelog": "0.7.11 – veřejný katalog pro Fresh Chat, autorizované vyhledávání stránek, článků a produktů; ve výchozím stavu vypnuto."
+  "changelog": "0.7.12 – aktualizace Fresh Core."
 }
